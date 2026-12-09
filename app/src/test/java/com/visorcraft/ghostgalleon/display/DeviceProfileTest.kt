@@ -3,6 +3,7 @@ package com.visorcraft.ghostgalleon.display
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceProfileTest {
@@ -60,6 +61,33 @@ class DeviceProfileTest {
             model = "SUGAR 1",
         )
         assertEquals("onex-sugar", DeviceProfileCatalog.matchProfile(r)!!.id)
+    }
+
+    @Test
+    fun `lineage gsi on pineapple with two panels is still the sugar`() {
+        val r = DisplayReadings(
+            displays = listOf(
+                DisplayInfo(0, 2160, 1080, 320, true),
+                DisplayInfo(1, 1240, 1080, 320, false),
+            ),
+            manufacturer = "unknown",
+            model = "GSI on ARM64",
+            device = "generic_arm64",
+            board = "pineapple",
+        )
+        assertEquals("onex-sugar", DeviceProfileCatalog.matchProfile(r)!!.id)
+        assertTrue(SecondaryRotationMirror.QUIRK in DeviceProfileCatalog.matchProfile(r)!!.quirks)
+    }
+
+    @Test
+    fun `a one-panel pineapple phone is not the sugar`() {
+        val r = DisplayReadings(
+            displays = listOf(DisplayInfo(0, 1080, 2400, 420, true)),
+            manufacturer = "QUALCOMM",
+            model = "Pineapple for arm64",
+            board = "pineapple",
+        )
+        assertNull(DeviceProfileCatalog.matchProfile(r))
     }
 
     @Test

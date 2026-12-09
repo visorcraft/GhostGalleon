@@ -10,6 +10,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.view.OrientationEventListener
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -47,7 +48,11 @@ import com.visorcraft.ghostgalleon.library.SessionTracker
 import com.visorcraft.ghostgalleon.display.AndroidDisplayProbe
 import com.visorcraft.ghostgalleon.display.DevicePosture
 import com.visorcraft.ghostgalleon.display.DeviceProfileCatalog
+import com.visorcraft.ghostgalleon.display.DisplayReadings
 import com.visorcraft.ghostgalleon.display.DisplayTopology
+import com.visorcraft.ghostgalleon.display.DisplayUserRotation
+import com.visorcraft.ghostgalleon.display.SecondaryRotationMirror
+import com.visorcraft.ghostgalleon.display.UpsideDownLayout
 import com.visorcraft.ghostgalleon.display.PostureEffect
 import com.visorcraft.ghostgalleon.display.PosturePolicy
 import com.visorcraft.ghostgalleon.display.ResolvedTopology
@@ -147,7 +152,39 @@ class GhostGalleonApp : Application() {
         allIds = listOf(0),
         reason = "uninitialized",
     )
+
+    /** True while the device is upside down. Flat readings do not clear it. */
+    @Volatile
+    private var upsideDown: Boolean = false
+
+    /**
+     * Latest [Sensor.TYPE_DEVICE_ORIENTATION] value (0..3), the same sensor
+     * the top panel follows. Null until the first reading.
+     */
+    @Volatile
+    private var deviceOrientation: Int? = null
+
+    private var displayRefreshQueued = false
+
+    /** Secondary panel was seen stuck on the opposite landscape. */
+    @Volatile
+    private var mirrorLearned = false
+
+    @Volatile
+    private var lastMirrorKey: String? = null
+
+    private val mirrorExecutor = Executors.newSingleThreadExecutor()
+
+    /**
+     * Combined upside-down bit: display rotation 180/270, or the listener
+     * when the window manager has not turned yet. Read by
+     * [com.visorcraft.ghostgalleon.sensor.OrientationController].
+     */
+    @Volatile
+    var layoutReversed: Boolean = false
         private set
+
+    private var displayRefreshDepth = 0
 
     private var lastDisplayRefreshUptimeMs: Long = 0L
     private var displayListenerRegistered = false
@@ -161,36 +198,51 @@ class GhostGalleonApp : Application() {
      * Debounced when [debounce] is true (resume path).
      */
     fun refreshDisplayConfig(debounce: Boolean = false): ResolvedTopology {
+        if (displayRefreshDepth > 0) {
+            displayRefreshQueued = true
+            return displayConfig
+        }
         val now = android.os.SystemClock.uptimeMillis()
         if (debounce && now - lastDisplayRefreshUptimeMs < 500L) {
             return displayConfig
         }
         lastDisplayRefreshUptimeMs = now
-        val readings = AndroidDisplayProbe.read(this)
-        val profile = DeviceProfileCatalog.effective(settings.deviceProfileId, readings)
-        val topo = DisplayTopology.resolve(
-            readings = readings,
-            profile = profile,
-            interactiveDisplayMode = settings.interactiveDisplayMode,
-            userPinnedPrimaryId = settings.userPinnedPrimaryId,
-        )
-        displayConfig = topo
-        if (::deckState.isInitialized) {
-            // Prefer pin/topology primary; only rewrite if invalid.
-            if (settings.userPinnedPrimaryId != null &&
-                settings.userPinnedPrimaryId in topo.allIds
-            ) {
-                deckState.setPrimaryDisplayId(settings.userPinnedPrimaryId!!)
-            } else {
-                deckState.ensurePrimaryIn(topo.allIds, topo.primaryDisplayId)
-                if (deckState.primaryDisplayId != topo.primaryDisplayId &&
-                    settings.userPinnedPrimaryId == null
-                ) {
-                    deckState.setPrimaryDisplayId(topo.primaryDisplayId)
-                }
+        displayRefreshDepth++
+        try {
+            val readings = AndroidDisplayProbe.read(this)
+            val profile = DeviceProfileCatalog.effective(settings.deviceProfileId, readings)
+            val base = DisplayTopology.resolve(
+                readings = readings,
+                profile = profile,
+                interactiveDisplayMode = settings.interactiveDisplayMode,
+                userPinnedPrimaryId = settings.userPinnedPrimaryId,
+            )
+            // Match the lower panel to the top panel's actual rotation.
+            // The listener must not disagree with a landscape the top is
+            // already showing.
+            val reversed = UpsideDownLayout.reversedNow(readings.rotation, deviceOrientation)
+            Log.w(
+                GG_ORIENT,
+                "rot=${readings.rotation} sensor=$deviceOrientation reversed=$reversed",
+            )
+            val topo = UpsideDownLayout.apply(base, reversed)
+            displayConfig = topo
+            layoutReversed = reversed
+            if (::deckState.isInitialized && topo.primaryDisplayId in topo.allIds) {
+                deckState.setPrimaryDisplayId(topo.primaryDisplayId)
+            }
+            // Secondary panel has no orientation sensor. Pin it after the role
+            // update so a rotation does not re-enter this method.
+            liveDeckActivities().forEach { it.applyPanelOrientation() }
+            mirrorSecondaryRotation(readings)
+            return topo
+        } finally {
+            displayRefreshDepth--
+            if (displayRefreshDepth == 0 && displayRefreshQueued) {
+                displayRefreshQueued = false
+                mainHandler.post { refreshDisplayConfig() }
             }
         }
-        return topo
     }
 
     /**
@@ -199,27 +251,62 @@ class GhostGalleonApp : Application() {
      * (honest no-op — callers may toast).
      */
     fun swapInteractiveDisplay(): Boolean {
-        val topo = refreshDisplayConfig()
-        if (topo.mode != SurfaceMode.DUAL) return false
-        val companion = topo.allIds.firstOrNull { it != deckState.primaryDisplayId }
+        val oriented = refreshDisplayConfig()
+        if (oriented.mode != SurfaceMode.DUAL) return false
+        val other = oriented.allIds.firstOrNull { it != deckState.primaryDisplayId }
             ?: return false
-        val current = ResolvedTopology(
-            mode = SurfaceMode.DUAL,
-            primaryDisplayId = deckState.primaryDisplayId,
-            companionDisplayId = companion,
-            launchDisplayId = companion,
-            secondaryHomeDisplayId = topo.secondaryHomeDisplayId,
-            largerDisplayId = topo.largerDisplayId,
-            allIds = topo.allIds,
-            reason = topo.reason,
+        val reversed = UpsideDownLayout.reversedNow(
+            AndroidDisplayProbe.read(this).rotation,
+            deviceOrientation,
         )
-        val swapped = DisplayTopology.swap(current)
-        val pin = DisplayTopology.pinAfterSwap(swapped)
-        deckState.setPrimaryDisplayId(pin)
-        settings = settings.copy(userPinnedPrimaryId = pin)
+        // The stored pin is the upright assignment. While upside down the
+        // visible primary is that pin swapped, so pinning the current visible
+        // primary makes the next upside-down pass show the other panel.
+        val uprightPin = if (reversed) deckState.primaryDisplayId else other
+        settings = settings.copy(userPinnedPrimaryId = uprightPin)
         scheduleSettingsSave(settings)
-        displayConfig = swapped
+        refreshDisplayConfig()
         return true
+    }
+
+    /**
+     * Lock sensorless secondary panels to the top panel's device-orientation
+     * sensor. One X Sugar always. Other devices only after the secondary
+     * panel is seen stuck on the opposite landscape.
+     */
+    private fun mirrorSecondaryRotation(readings: DisplayReadings) {
+        val primary = SecondaryRotationMirror.target(deviceOrientation) ?: return
+        val profile = DeviceProfileCatalog.effective(settings.deviceProfileId, readings)
+        val quirk = SecondaryRotationMirror.QUIRK in profile.quirks
+        val dm = getSystemService(android.hardware.display.DisplayManager::class.java) ?: return
+        val secondary = readings.displays
+            .filter { !it.isPrivate && !it.isDefault && it.widthPx > 0 }
+            .map { info ->
+                info.id to (dm.getDisplay(info.id)?.rotation ?: UpsideDownLayout.ROTATION_0)
+            }
+        if (!quirk && !mirrorLearned &&
+            secondary.any { (_, rotation) ->
+                SecondaryRotationMirror.oppositeLandscape(primary, rotation)
+            }
+        ) {
+            mirrorLearned = true
+        }
+        val ids = SecondaryRotationMirror.displayIds(
+            quirk = quirk,
+            learned = mirrorLearned,
+            primaryRotation = primary,
+            secondary = secondary,
+        )
+        if (ids.isEmpty()) return
+        val key = "$primary:${ids.joinToString(",")}"
+        if (key == lastMirrorKey) return
+        lastMirrorKey = key
+        mirrorExecutor.execute {
+            for (id in ids) {
+                val result = DisplayUserRotation.lock(id, primary)
+                Log.w(GG_ORIENT, "mirror display=$id rotation=$primary $result")
+            }
+        }
     }
 
     private fun registerDisplayListener() {
@@ -234,7 +321,7 @@ class GhostGalleonApp : Application() {
                 Handler(Looper.getMainLooper()).post { refreshDisplayConfig() }
             }
             override fun onDisplayChanged(displayId: Int) {
-                Handler(Looper.getMainLooper()).post { refreshDisplayConfig(debounce = true) }
+                Handler(Looper.getMainLooper()).post { refreshDisplayConfig() }
             }
         }, Handler(Looper.getMainLooper()))
     }
@@ -243,6 +330,35 @@ class GhostGalleonApp : Application() {
      * [Sensor.TYPE_HINGE_ANGLE] is 36 on API 30+. Missing sensor stays
      * [DevicePosture.UNKNOWN]. No DeviceStateManager OEM ids in v1.
      */
+    private fun registerUpsideDownListener() {
+        val sm = getSystemService(SensorManager::class.java)
+        // Same sensor WindowOrientationListener uses for the top panel.
+        val device = sm?.getDefaultSensor(TYPE_DEVICE_ORIENTATION)
+            ?: sm?.getSensorList(TYPE_DEVICE_ORIENTATION)?.firstOrNull()
+        if (sm != null && device != null) {
+            sm.registerListener(object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    val value = event.values.firstOrNull()?.toInt() ?: return
+                    if (value !in 0..3 || value == deviceOrientation) return
+                    deviceOrientation = value
+                    upsideDown = UpsideDownLayout.reversed(value)
+                    refreshDisplayConfig()
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }, device, SensorManager.SENSOR_DELAY_NORMAL, mainHandler)
+            return
+        }
+        val listener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                val reversed = UpsideDownLayout.reversedFromDegrees(orientation) ?: return
+                if (reversed == upsideDown) return
+                upsideDown = reversed
+                mainHandler.post { refreshDisplayConfig() }
+            }
+        }
+        if (listener.canDetectOrientation()) listener.enable()
+    }
+
     private fun registerHingeSensor() {
         val sm = getSystemService(SensorManager::class.java) ?: return
         val hinge = sm.getDefaultSensor(TYPE_HINGE_ANGLE) ?: return
@@ -2752,6 +2868,7 @@ class GhostGalleonApp : Application() {
         // Topology-driven primary (secondary prefer on Sugar Auto); not raw primaryDisplay.
         refreshDisplayConfig()
         registerDisplayListener()
+        registerUpsideDownListener()
         registerHingeSensor()
         // Disk index before any deck paints or cold-start seed.
         loadRomIndexBlocking()
@@ -3172,6 +3289,9 @@ class GhostGalleonApp : Application() {
         const val SETTINGS_SAVE_DEBOUNCE_MS = 180L
         /** [Sensor.TYPE_HINGE_ANGLE] (API 30+). */
         const val TYPE_HINGE_ANGLE = 36
+        /** [Sensor.TYPE_DEVICE_ORIENTATION]. Same sensor the top panel follows. */
+        const val TYPE_DEVICE_ORIENTATION = 27
+        const val GG_ORIENT = "GGOrient"
         const val SAMPLE_CHUNK_BYTES = 64 * 1024
         const val IDENT_TAG = "GGIdent"
         const val FERRY_TAG = "GGFerry"

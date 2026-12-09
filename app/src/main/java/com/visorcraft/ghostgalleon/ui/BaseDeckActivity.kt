@@ -314,6 +314,11 @@ abstract class BaseDeckActivity : AppCompatActivity() {
 
     private val orientationController by lazy { OrientationController(this) { settings } }
 
+    /** Match this panel to the default display's landscape direction. */
+    internal fun applyPanelOrientation() {
+        orientationController.start()
+    }
+
     // Unified hold-to-repeat for NAV actions: Android does not auto-repeat
     // gamepad buttons, so both the key path (onPress on ACTION_DOWN,
     // onRelease on ACTION_UP) and the stick path (hysteresis edges below)
@@ -526,7 +531,7 @@ abstract class BaseDeckActivity : AppCompatActivity() {
             renderFromState("resume d=$d epoch=${app.contentEpoch}")
         }
         stoppedSinceResume = false
-        orientationController.start()
+        applyPanelOrientation()
         // Quiet rescan / RA network intentionally NOT on resume: both caused
         // contentEpoch / selection notify storms that left physical panels
         // pure black (view tree alive, buffer never presented).

@@ -24,7 +24,14 @@ data class DisplayReadings(
     val manufacturer: String = "",
     val model: String = "",
     val device: String = "",
+    /** [android.os.Build.BOARD]. The Sugar GSI still reports `pineapple` here. */
+    val board: String = "",
     val timestampMs: Long = 0L,
+    /**
+     * [android.view.Display.getRotation] of the default display.
+     * 0 natural, 1 landscape, 2 upside-down, 3 reverse landscape.
+     */
+    val rotation: Int = UpsideDownLayout.ROTATION_0,
 )
 
 enum class SurfaceMode { SINGLE, DUAL }

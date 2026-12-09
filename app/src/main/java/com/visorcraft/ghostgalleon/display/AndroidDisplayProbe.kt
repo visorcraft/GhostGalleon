@@ -36,12 +36,16 @@ object AndroidDisplayProbe {
                 name = d.name ?: "",
             )
         }
+        val rotation = dm.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+            ?: UpsideDownLayout.ROTATION_0
         return DisplayReadings(
             displays = list,
             manufacturer = Build.MANUFACTURER ?: "",
             model = Build.MODEL ?: "",
             device = Build.DEVICE ?: "",
+            board = Build.BOARD ?: "",
             timestampMs = System.currentTimeMillis(),
+            rotation = rotation,
         )
     }
 

@@ -6,6 +6,8 @@ package com.visorcraft.ghostgalleon.display
  */
 enum class ActivityOrientation {
     LANDSCAPE,
+    /** Explicit upside-down landscape. The secondary panel has no sensor. */
+    REVERSE_LANDSCAPE,
     SENSOR_LANDSCAPE,
 }
 

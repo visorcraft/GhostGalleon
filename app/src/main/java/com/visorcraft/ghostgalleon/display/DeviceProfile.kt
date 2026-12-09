@@ -55,6 +55,8 @@ object DeviceProfileCatalog {
             "secondary_home_multiple_task",
             "absorb_duplicate_companion",
             "global_input_multi_activity",
+            // Lower panel has no orientation sensor. Lock it to the top sensor.
+            SecondaryRotationMirror.QUIRK,
         ),
     )
 
@@ -80,8 +82,23 @@ object DeviceProfileCatalog {
     fun byId(id: String?): DeviceProfile =
         ALL.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) } ?: AUTO
 
+    /**
+     * Stock firmware names the unit SUGAR. The Lineage GSI replaces
+     * manufacturer and model with generic strings and keeps the board
+     * `pineapple`. A single-display pineapple phone is not this handheld.
+     */
+    fun isOneXSugar(readings: DisplayReadings, usableCount: Int): Boolean {
+        if (usableCount < 2) return false
+        if (readings.board.contains("pineapple", ignoreCase = true)) return true
+        val manOk = listOf("ONEXSUGAR", "ONEXPLAYER", "OneXPlayer", "onexplayer")
+            .any { readings.manufacturer.contains(it, ignoreCase = true) }
+        val modelOk = listOf("Sugar", "SUGAR").any { readings.model.contains(it, ignoreCase = true) }
+        return manOk && modelOk
+    }
+
     fun matchProfile(readings: DisplayReadings): DeviceProfile? {
         val usable = readings.displays.count { !it.isPrivate && it.widthPx > 0 && it.heightPx > 0 }
+        if (isOneXSugar(readings, usable)) return ONEX_SUGAR
         for (p in ALL) {
             val m = p.match ?: continue
             if (matches(readings, usable, m)) return p
