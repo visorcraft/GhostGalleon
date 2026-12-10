@@ -7,9 +7,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import com.visorcraft.ghostgalleon.display.AndroidDisplayProbe
 import com.visorcraft.ghostgalleon.display.SurfaceMode
 import com.visorcraft.ghostgalleon.display.currentDisplayId
+import com.visorcraft.ghostgalleon.display.rehomeTarget
 import com.visorcraft.ghostgalleon.rom.SessionPolicy
 import com.visorcraft.ghostgalleon.settings.CompanionRole
 
@@ -26,10 +28,55 @@ class MainActivity : BaseDeckActivity() {
     }
     private val oracle = PixelOracle(this) { isFullRenderInFlight }
     private var bootChimeScheduled: Boolean = false
+    private var rehomeTargetOnDestroy: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android starts an activity on the display of the launcher that
+        // started it, so a tap on the lower panel's launcher puts this one on
+        // the second display. The dual layout needs it on the default display
+        // and cannot recover from anywhere else, so move before doing anything.
+        if (beginRehomeToDefaultDisplay()) return
         launchCompanionIfPresent()
+    }
+
+    /**
+     * Start moving to the default display, returning true when this instance is
+     * on its way out and must do nothing else.
+     *
+     * This activity is `singleInstance`, so a second `startActivity` would be
+     * routed back to this very instance and the requested display ignored —
+     * finishing it here and starting again immediately destroys the only
+     * instance and leaves nothing behind. The relaunch therefore waits for
+     * [onDestroy], by which time this instance really is gone.
+     */
+    private fun beginRehomeToDefaultDisplay(): Boolean {
+        val target = rehomeTarget(
+            currentDisplayId = currentDisplayId(),
+            defaultDisplayId = Display.DEFAULT_DISPLAY,
+            alreadyAttempted = intent?.getBooleanExtra(EXTRA_REHOMED, false) == true,
+            defaultDisplayPresent = AndroidDisplayProbe.hasDisplay(this, Display.DEFAULT_DISPLAY),
+        ) ?: return false
+        rehomeTargetOnDestroy = target
+        finish()
+        return true
+    }
+
+    /**
+     * Relaunch on the default display now that this instance is gone. The
+     * relaunch carries a marker so a move that lands wrong cannot turn into a
+     * loop; the second attempt leaves the activity where it is.
+     */
+    private fun relaunchOnDefaultDisplay(target: Int) {
+        val next = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(EXTRA_REHOMED, true)
+        val options = ActivityOptions.makeBasic().setLaunchDisplayId(target)
+        try {
+            applicationContext.startActivity(next, options.toBundle())
+        } catch (e: Exception) {
+            Log.w(PAINT_TAG, "could not move to the default display", e)
+        }
     }
 
     override fun onResume() {
@@ -106,6 +153,9 @@ class MainActivity : BaseDeckActivity() {
         playHudHandler.removeCallbacks(playHudTick)
         oracle.stop()
         super.onDestroy()
+        val target = rehomeTargetOnDestroy ?: return
+        rehomeTargetOnDestroy = null
+        relaunchOnDefaultDisplay(target)
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -280,5 +330,9 @@ class MainActivity : BaseDeckActivity() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(secondaryHomeId)
         startActivity(intent, options.toBundle())
+    }
+
+    private companion object {
+        const val EXTRA_REHOMED = "com.visorcraft.ghostgalleon.REHOMED"
     }
 }
