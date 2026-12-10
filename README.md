@@ -96,6 +96,20 @@ On the **One X Sugar**, Auto/Sugar prefers the **bottom** panel for interactive 
 
 **Settings → System** shows the resolved topology (e.g. `primary=1 companion=0 launch=0 secondaryHome=1 larger=0`) plus hardware readings. **Single-display** devices run in SINGLE mode.
 
+**Starting on the wrong panel.** Android starts an activity on the display of
+the launcher that started it, so tapping the icon on the lower panel's
+launcher puts `MainActivity` on the second display. The dual layout cannot
+work from there: the companion goes on the first non-default display, which
+is then the same one, and stacking both activities leaves the other panel
+empty. `MainActivity` therefore moves itself to the default display before
+doing anything else. It finishes and relaunches from `onDestroy`, because the
+activity is `singleInstance` and a second `startActivity` would be routed
+back to the same instance with the requested display ignored — finishing it
+and starting again immediately destroys the only instance and leaves nothing
+behind. The relaunch carries a marker, so a move that lands wrong cannot
+become a loop; the second attempt leaves the activity where it is. The
+decision is a pure function, `rehomeTarget`, with its own tests.
+
 **KEEP vs yield.** melonDualDS and Azahar take both panels (`YIELD_BOTH`).
 Everyone else launches on the topology launch display; Ghost Galleon stays
 HOME on the owned display and can paint a play HUD there. Owned-surface
