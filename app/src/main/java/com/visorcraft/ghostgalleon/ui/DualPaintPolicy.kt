@@ -98,6 +98,21 @@ object DualPaintPolicy {
     fun shouldAbsorbSeat(seatHeldByOther: Boolean): Boolean = seatHeldByOther
 
     /**
+     * Whether a newly-created Companion launched via [Intent.CATEGORY_SECONDARY_HOME]
+     * should promote over an existing non-home (standard-task) seat holder.
+     *
+     * Pressing Home on the secondary display places the system's SECONDARY_HOME
+     * task in front of any standard task; absorbing that foreground instance
+     * behind a buried standard task would leave the secondary panel blank.
+     * Duplicate SECONDARY_HOME instances still absorb silently so storm twins
+     * never thrash.
+     */
+    fun shouldPromoteSecondaryHomeSeat(
+        incomingIsSecondaryHome: Boolean,
+        holderIsSecondaryHome: Boolean,
+    ): Boolean = incomingIsSecondaryHome && !holderIsSecondaryHome
+
+    /**
      * Absorb path must never open All-apps. Only Main deliberate HOME
      * redelivery may open/toggle the drawer.
      */

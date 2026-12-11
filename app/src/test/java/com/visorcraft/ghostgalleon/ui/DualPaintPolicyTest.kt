@@ -150,6 +150,34 @@ class DualPaintPolicyTest {
     }
 
     @Test
+    fun `secondary home promotes only over non-home companion seat`() {
+        assertTrue(
+            DualPaintPolicy.shouldPromoteSecondaryHomeSeat(
+                incomingIsSecondaryHome = true,
+                holderIsSecondaryHome = false,
+            ),
+        )
+        assertFalse(
+            DualPaintPolicy.shouldPromoteSecondaryHomeSeat(
+                incomingIsSecondaryHome = true,
+                holderIsSecondaryHome = true,
+            ),
+        )
+        assertFalse(
+            DualPaintPolicy.shouldPromoteSecondaryHomeSeat(
+                incomingIsSecondaryHome = false,
+                holderIsSecondaryHome = true,
+            ),
+        )
+        assertFalse(
+            DualPaintPolicy.shouldPromoteSecondaryHomeSeat(
+                incomingIsSecondaryHome = false,
+                holderIsSecondaryHome = false,
+            ),
+        )
+    }
+
+    @Test
     fun `drawer open-only never closes during storm`() {
         assertEquals(
             DualPaintPolicy.DrawerAction.NONE,

@@ -33,10 +33,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- Must NOT be singleTask/singleInstance: Android's
+             RootWindowContainer.canStartHomeOnDisplayArea rejects those launch
+             modes for CATEGORY_SECONDARY_HOME and falls back to the system
+             SecondaryDisplayLauncher whenever Home is pressed on display 1. -->
         <activity
             android:name=".ui.CompanionActivity"
             android:exported="true"
-            android:launchMode="singleInstance">
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.SECONDARY_HOME" />

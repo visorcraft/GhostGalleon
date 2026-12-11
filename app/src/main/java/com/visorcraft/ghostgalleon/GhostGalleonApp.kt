@@ -2817,13 +2817,26 @@ class GhostGalleonApp : Application() {
      * False → caller must absorb (finish without paint).
      */
     fun tryClaimCompanionSeat(claimant: CompanionActivity): Boolean {
+        val displaced: CompanionActivity?
         synchronized(companionSeatLock) {
             val cur = companionSeat
             if (cur === claimant) return true
-            if (cur != null && !cur.isFinishing && !cur.isDestroyed) return false
+            if (cur != null && !cur.isFinishing && !cur.isDestroyed) {
+                if (!com.visorcraft.ghostgalleon.ui.DualPaintPolicy.shouldPromoteSecondaryHomeSeat(
+                        incomingIsSecondaryHome = claimant.isSecondaryHomeTask,
+                        holderIsSecondaryHome = cur.isSecondaryHomeTask,
+                    )
+                ) {
+                    return false
+                }
+                displaced = cur
+            } else {
+                displaced = null
+            }
             companionSeat = claimant
-            return true
         }
+        displaced?.closeQuietly()
+        return true
     }
 
     fun releaseCompanionSeat(claimant: CompanionActivity) {

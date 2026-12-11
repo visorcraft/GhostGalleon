@@ -37,6 +37,9 @@ class CompanionActivity : BaseDeckActivity() {
     private var didRedirect = false
     /** True after a successful [app.tryClaimCompanionSeat]. */
     private var holdsCompanionSeat = false
+    /** True when Android launched this instance in the secondary HOME task. */
+    val isSecondaryHomeTask: Boolean
+        get() = intent?.hasCategory(Intent.CATEGORY_SECONDARY_HOME) == true
     private val playHudHandler = Handler(Looper.getMainLooper())
     private val playHudTick = object : Runnable {
         override fun run() {
@@ -114,9 +117,20 @@ class CompanionActivity : BaseDeckActivity() {
 
         val existing = app.liveCompanions().filter { !it.isFinishing && it !== this }
         // Keep any live peer already on the target — do not require STARTED
-        // yet (race with attach). Prefer not to kill/recreate.
+        // yet (race with attach). Prefer not to kill/recreate. A foreground
+        // SECONDARY_HOME instance promotes over buried non-home peers instead
+        // of absorbing behind them.
+        val displacedStandard = if (isSecondaryHomeTask) {
+            existing.filter { !it.isSecondaryHomeTask }
+        } else {
+            emptyList()
+        }
         val keepOnTarget = existing.firstOrNull {
-            it.currentDisplayId() == target || it.isHealthyCompanion(target)
+            (it.currentDisplayId() == target || it.isHealthyCompanion(target)) &&
+                !DualPaintPolicy.shouldPromoteSecondaryHomeSeat(
+                    incomingIsSecondaryHome = isSecondaryHomeTask,
+                    holderIsSecondaryHome = it.isSecondaryHomeTask,
+                )
         }
         if (DualPaintPolicy.shouldAbsorbDuplicate(hasPeerOnTarget = keepOnTarget != null)) {
             absorbDuplicate = true
@@ -128,6 +142,7 @@ class CompanionActivity : BaseDeckActivity() {
             finish()
             return
         }
+        displacedStandard.forEach { it.closeQuietly() }
 
         if (sessionOwnsCompanionDisplay()) {
             super.onCreate(savedInstanceState)

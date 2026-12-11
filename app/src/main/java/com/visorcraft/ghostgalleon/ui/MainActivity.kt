@@ -325,6 +325,7 @@ class MainActivity : BaseDeckActivity() {
         ) {
             return
         }
+        if (companionHealthyOnSecondary()) return
         // Plain component + setLaunchDisplayId only (no SECONDARY_HOME category).
         val intent = Intent(this, CompanionActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
