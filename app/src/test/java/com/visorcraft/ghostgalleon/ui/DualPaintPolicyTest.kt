@@ -488,6 +488,24 @@ class DualPaintPolicyTest {
                 greedy = false,
             ),
         )
+        assertFalse(
+            DualPaintPolicy.allowCompanionRestartDuringSwap(
+                dualMode = true,
+                policy = SessionPolicy.KEEP_COMPANION,
+                greedy = false,
+                secondaryHomeDisplayId = 1,
+                launchDisplayId = 1,
+            ),
+        )
+        assertTrue(
+            DualPaintPolicy.allowCompanionRestartDuringSwap(
+                dualMode = true,
+                policy = SessionPolicy.KEEP_COMPANION,
+                greedy = false,
+                secondaryHomeDisplayId = 1,
+                launchDisplayId = 0,
+            ),
+        )
     }
 
     @Test

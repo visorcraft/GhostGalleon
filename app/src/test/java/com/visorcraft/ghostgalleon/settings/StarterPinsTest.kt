@@ -127,4 +127,32 @@ class StarterPinsTest {
             ),
         )
     }
+
+    @Test
+    fun `Sugar profile sets deviceProfileId onex-sugar and enables status pill`() {
+        val installed = setOf(
+            "com.visorcraft.sugar1toolbox",
+            "com.android.vending",
+            "com.android.settings",
+            "org.lineageos.jelly",
+            "com.topjohnwu.magisk",
+        )
+        val seededSugar = StarterPins.apply(
+            Settings.DEFAULT,
+            installed,
+            matchedProfileId = com.visorcraft.ghostgalleon.display.DeviceProfileCatalog.ONEX_SUGAR.id,
+        )
+        assertEquals("onex-sugar", seededSugar.deviceProfileId)
+        assertTrue(seededSugar.browseChrome.deckStatusPill)
+        assertFalse(seededSugar.browseChrome.resumeChip)
+
+        // Non-Sugar hardware keeps Auto profile and default minimal chrome.
+        val seededOther = StarterPins.apply(
+            Settings.DEFAULT,
+            installed,
+            matchedProfileId = com.visorcraft.ghostgalleon.display.DeviceProfileCatalog.GENERIC_DUAL.id,
+        )
+        assertEquals("auto", seededOther.deviceProfileId)
+        assertFalse(seededOther.browseChrome.deckStatusPill)
+    }
 }

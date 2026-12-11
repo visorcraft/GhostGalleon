@@ -1,14 +1,21 @@
 package com.visorcraft.ghostgalleon.settings
 
+import com.visorcraft.ghostgalleon.display.DeviceProfileCatalog
+
 /**
- * First-run starter pins for the curated Home grid.
+ * First-run starter pins and device-profile polish for a brand-new install.
  *
- * Seeds up to one full 5-column starter row on a brand-new install (no prior
- * settings file on disk, unlocked user storage, not yet seeded, and no
- * user-configured slots, folders, or ROM trees). Each slot picks the first
- * installed package from its priority-ordered group, so device-specific apps
- * (Sugar 1 Toolbox) and optional apps (Play Store, Magisk) are silently
- * skipped when absent.
+ * Seeds up to one full 5-column starter row on the Home grid when no prior
+ * settings file exists on disk, user storage is unlocked, neither starter pins
+ * nor layout have been seeded, and no user-configured slots, folders, or ROM
+ * trees exist. Each slot picks the first installed package from its
+ * priority-ordered group, so device-specific apps (Sugar 1 Toolbox) and
+ * optional apps (Play Store, Magisk) are silently skipped when absent.
+ *
+ * On OneXPlayer Sugar 1 hardware ([DeviceProfileCatalog.ONEX_SUGAR]), also
+ * persists [Settings.deviceProfileId] = `"onex-sugar"` and enables the
+ * compact battery/clock status pill so the dual-screen handheld experience is
+ * ready out of the box.
  *
  * Pure; host-tested.
  */
@@ -71,13 +78,15 @@ object StarterPins {
     }
 
     /**
-     * Fill leading grid slots with installed starter apps and stamp
+     * Fill leading grid slots with installed starter apps, persist the One X
+     * Sugar profile + status pill when running on Sugar hardware, and stamp
      * [Settings.starterPinsSeeded] so later removals or edits stay respected.
      */
     fun apply(
         s: Settings,
         installedPackages: Set<String>,
         slotGroups: List<List<String>> = DEFAULT_SLOT_GROUPS,
+        matchedProfileId: String? = null,
     ): Settings {
         val packages = resolvePackages(installedPackages, slotGroups)
         var slots = if (s.gridSlots.size >= GridSlots.DEFAULT_COUNT) {
@@ -88,8 +97,11 @@ object StarterPins {
         packages.forEachIndexed { idx, pkg ->
             slots = GridSlots.fill(slots, idx, pkg)
         }
+        val isSugar = matchedProfileId == DeviceProfileCatalog.ONEX_SUGAR.id
         return s.copy(
             gridSlots = slots,
+            deviceProfileId = if (isSugar) DeviceProfileCatalog.ONEX_SUGAR.id else s.deviceProfileId,
+            browseChrome = if (isSugar) s.browseChrome.copy(deckStatusPill = true) else s.browseChrome,
             starterPinsSeeded = true,
         )
     }

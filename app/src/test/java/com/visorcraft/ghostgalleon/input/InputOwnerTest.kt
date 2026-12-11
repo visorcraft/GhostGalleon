@@ -62,6 +62,15 @@ class InputOwnerTest {
     }
 
     @Test
+    fun `not-focusable window flag is disabled on primary decks and API 35+`() {
+        assertTrue(InputOwnerPolicy.shouldSetNotFocusableFlag(lock = true, isCompanionRole = true, sdkInt = 34))
+        assertFalse(InputOwnerPolicy.shouldSetNotFocusableFlag(lock = true, isCompanionRole = false, sdkInt = 34))
+        assertFalse(InputOwnerPolicy.shouldSetNotFocusableFlag(lock = true, isCompanionRole = true, sdkInt = 35))
+        assertFalse(InputOwnerPolicy.shouldSetNotFocusableFlag(lock = true, isCompanionRole = true, sdkInt = 36))
+        assertFalse(InputOwnerPolicy.shouldSetNotFocusableFlag(lock = false, isCompanionRole = true, sdkInt = 34))
+    }
+
+    @Test
     fun `apply is no-op only when lock owner and allowed match prior`() {
         assertTrue(
             InputOwnerPolicy.applyIsNoop(

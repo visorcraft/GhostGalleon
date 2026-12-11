@@ -231,7 +231,12 @@ abstract class BaseDeckActivity : AppCompatActivity() {
             playHostAllowed = allowed,
         )
         val owner = InputOwnerPolicy.effectiveOwner(base, app.hostClaimed)
-        val lock = InputOwnerPolicy.focusLockAllowed(owner, allowed)
+        val role = DisplayRole.roleFor(currentDisplayId() ?: 0, deckState)
+        val lock = InputOwnerPolicy.shouldSetNotFocusableFlag(
+            lock = InputOwnerPolicy.focusLockAllowed(owner, allowed),
+            isCompanionRole = role == DisplayRole.COMPANION,
+            sdkInt = Build.VERSION.SDK_INT,
+        )
         val w = window ?: return
         // Surface is not part of applyIsNoop; refresh even when lock/owner/allowed
         // are unchanged so leave-SEAT/HELPER re-arms HUD claims and enter disarms.
@@ -1435,6 +1440,8 @@ abstract class BaseDeckActivity : AppCompatActivity() {
                     dualMode = app.displayConfig.mode == SurfaceMode.DUAL,
                     policy = app.sessionSurface?.policy,
                     greedy = app.sessionSurface?.greedy == true,
+                    secondaryHomeDisplayId = app.displayConfig.secondaryHomeDisplayId,
+                    launchDisplayId = app.sessionSurface?.launchDisplayId,
                 ) && main != null
                 val refusedByYield = !canRestartCompanion && DualPaintPolicy.sessionOwnsCompanionDisplay(
                     app.sessionSurface?.policy,
@@ -1712,13 +1719,20 @@ internal fun openSessionSwitcher(activity: AppCompatActivity) {
                 }
             },
             onRemove = { key ->
-                app.updateSettings(
-                    app.settings.copy(
-                        sessionRing = SessionRing.remove(app.settings.sessionRing, key),
-                    ),
-                    notify = false,
-                )
-                attach(initial = false)
+                val isActive = key == app.openSession?.key || key == app.sessionSurface?.key
+                if (isActive) {
+                    SessionSwitcherView.detach(host)
+                    releaseSwitcherHost()
+                    app.clearOpenSession()
+                } else {
+                    app.updateSettings(
+                        app.settings.copy(
+                            sessionRing = SessionRing.remove(app.settings.sessionRing, key),
+                        ),
+                        notify = false,
+                    )
+                    attach(initial = false)
+                }
             },
             onClose = {
                 app.playSfx(SoundCue.MODAL_CLOSE)

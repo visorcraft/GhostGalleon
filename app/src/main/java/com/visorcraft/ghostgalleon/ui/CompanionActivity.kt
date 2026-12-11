@@ -203,6 +203,7 @@ class CompanionActivity : BaseDeckActivity() {
     }
 
     override fun onResume() {
+        val returningFromElsewhere = leftHomeSinceResume()
         if (sessionOwnsCompanionDisplay()) {
             playHudHandler.removeCallbacks(playHudTick)
             oracle.stop()
@@ -211,6 +212,12 @@ class CompanionActivity : BaseDeckActivity() {
             return
         }
         super.onResume()
+        if (returningFromElsewhere) {
+            app.onLaunchDisplayReturned(
+                returningFromElsewhere = true,
+                returningDisplayId = currentDisplayId(),
+            )
+        }
         armPlayHudTick()
         oracle.start()
         applyPlayHostFocusLock()

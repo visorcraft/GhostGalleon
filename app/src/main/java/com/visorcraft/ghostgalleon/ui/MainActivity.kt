@@ -113,7 +113,10 @@ class MainActivity : BaseDeckActivity() {
         if (returningFromElsewhere) {
             // After the action so YIELD return still sees the policy.
             // Playtime stays on endOpenSession / noteReturnToLauncher.
-            app.clearSessionSurface()
+            app.onLaunchDisplayReturned(
+                returningFromElsewhere = true,
+                returningDisplayId = currentDisplayId(),
+            )
         }
         armPlayHudTick()
         oracle.start()
@@ -294,6 +297,16 @@ class MainActivity : BaseDeckActivity() {
         lastHealUptimeMs = now
         val topo = app.refreshDisplayConfig(debounce = true)
         if (topo.mode != SurfaceMode.DUAL) return
+        val secondaryHomeId = topo.secondaryHomeDisplayId
+            ?: topo.allIds.firstOrNull { it != (currentDisplayId() ?: -1) }
+        if (DualPaintPolicy.keepHealBlocked(
+                app.sessionSurface?.policy,
+                secondaryHomeId,
+                app.sessionSurface?.launchDisplayId,
+            )
+        ) {
+            return
+        }
         Log.i(PAINT_TAG, "restartCompanion reason=$reason")
         app.liveCompanions().toList().forEach { it.closeQuietly() }
         // Let finish() detach before launching a peer on the same display.
@@ -326,9 +339,18 @@ class MainActivity : BaseDeckActivity() {
             return
         }
         if (companionHealthyOnSecondary()) return
-        // Plain component + setLaunchDisplayId only (no SECONDARY_HOME category).
-        val intent = Intent(this, CompanionActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Claim the display's SECONDARY_HOME task when Ghost Galleon is HOME so
+        // CompanionActivity replaces SecondaryDisplayLauncher cleanly instead of
+        // stacking type=standard tasks on top of Quickstep.
+        val intent = if (isHomeRole()) {
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_SECONDARY_HOME)
+                .setClass(this, CompanionActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(this, CompanionActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(secondaryHomeId)
         startActivity(intent, options.toBundle())
     }

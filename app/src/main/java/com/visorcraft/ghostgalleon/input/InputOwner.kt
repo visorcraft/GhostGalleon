@@ -26,6 +26,19 @@ object InputOwnerPolicy {
     fun focusLockAllowed(owner: InputOwner, playHostAllowed: Boolean): Boolean =
         owner == InputOwner.GAME && playHostAllowed
 
+    /**
+     * Setting [android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE] on a
+     * top-resumed Activity window leaves that display with zero focusable
+     * windows; on Android 15+ (API 35+), InputDispatcher triggers a 5s ANR
+     * ("Application does not have a focused window") on any key/gamepad event
+     * sent to that display. Never set it on PRIMARY decks or on API 35+.
+     */
+    fun shouldSetNotFocusableFlag(
+        lock: Boolean,
+        isCompanionRole: Boolean,
+        sdkInt: Int,
+    ): Boolean = lock && isCompanionRole && sdkInt < 35
+
     /** Skip window flag / listener / hint writes when the applied triple is unchanged. */
     fun applyIsNoop(
         prevLock: Boolean?,

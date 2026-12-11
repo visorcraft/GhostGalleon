@@ -945,6 +945,19 @@ class GhostGalleonApp : Application() {
     var openSession: OpenSession? = null
         private set
 
+    /**
+     * Resumable session keys strictly backed by a live [sessionSurface], so
+     * stopped, backed-out, or ended apps are never offered as "Resume <title>".
+     */
+    fun resumableSessionKeys(excludeKey: String? = null): List<String> =
+        com.visorcraft.ghostgalleon.rom.SessionEndPolicy.resumableKeys(
+            activeSurfaceKey = sessionSurface?.key,
+            excludeKey = excludeKey,
+        )
+
+    fun hasResumableSession(excludeKey: String? = null): Boolean =
+        resumableSessionKeys(excludeKey).isNotEmpty()
+
     // Process-only session surface beside playtime. Policy/player record;
     // OpenSession stays playtime-only.
     @Volatile
@@ -2618,6 +2631,9 @@ class GhostGalleonApp : Application() {
             ),
             notify = false,
         )
+        // Bump contentEpoch so a paused Companion activity on the launch display
+        // rebuilds with the new session instead of keeping stale Now Playing chrome.
+        contentEpoch++
         // Now Playing: companion should rebuild when session opens.
         Handler(Looper.getMainLooper()).post { deckState.notifyChanged() }
     }
@@ -2639,10 +2655,13 @@ class GhostGalleonApp : Application() {
 
     /** Accrue honest active playtime when returning to a deck activity. */
     fun noteReturnToLauncher(nowMs: Long = System.currentTimeMillis()) {
+        val hadSession = openSession != null || sessionSurface != null
         endOpenSession(nowMs)
-        // Playtime/session chrome can update in place; full rebuild was a
-        // dual-panel thrash source when returning from games.
-        Handler(Looper.getMainLooper()).post { deckState.notifySelectionRefresh() }
+        if (!hadSession) return
+        // Structural Now Playing / Play HUD teardown must bump contentEpoch and
+        // trigger SETTINGS rebuild so paused panels never keep a stale Now Playing card.
+        contentEpoch++
+        Handler(Looper.getMainLooper()).post { deckState.notifyChanged() }
     }
 
     fun onSessionLauncherFocused(nowMs: Long = System.currentTimeMillis()) {
@@ -2756,6 +2775,31 @@ class GhostGalleonApp : Application() {
         liveDeckActivities().forEach { it.applyPlayHostFocusLock() }
     }
 
+    /**
+     * Clear the active [sessionSurface] when either deck activity returns from
+     * an external app on the session's launch display (or any display for
+     * [SessionPolicy.YIELD_BOTH]), bumping [contentEpoch] and notifying the
+     * sibling deck so Play HUD and live Resume chips tear down immediately.
+     */
+    fun onLaunchDisplayReturned(
+        returningFromElsewhere: Boolean,
+        returningDisplayId: Int?,
+    ) {
+        val surface = sessionSurface
+        if (!com.visorcraft.ghostgalleon.rom.SessionEndPolicy.shouldClearSurfaceOnReturn(
+                returningFromElsewhere = returningFromElsewhere,
+                returningDisplayId = returningDisplayId,
+                surfaceLaunchDisplayId = surface?.launchDisplayId,
+                policy = surface?.policy,
+            )
+        ) {
+            return
+        }
+        clearSessionSurface()
+        contentEpoch++
+        Handler(Looper.getMainLooper()).post { deckState.notifyChanged() }
+    }
+
     private fun clearCinemaRing() {
         cinemaFrames = emptyList()
         cinemaLastSlot = null
@@ -2773,28 +2817,39 @@ class GhostGalleonApp : Application() {
         theaterTickerUntilMs = 0L
     }
 
-    private fun endOpenSession(nowMs: Long) {
-        val s = openSession ?: return
+    private fun endOpenSession(nowMs: Long, explicitUserEnd: Boolean = false) {
+        val s = openSession
+        val endedKey = s?.key ?: sessionSurface?.key
         openSession = null
         sessionAwaitingReturn = false
         clearSessionSurface()
-        val activeMs = SessionTracker.onReturn(s, nowMs)
-        val stamped = SessionTracker.commitPlaytime(
-            PlayStats(
-                lastLaunchedMs = settings.lastLaunchedMs,
-                totalPlaytimeMs = settings.playtimeMs,
-            ),
-            s.key,
-            activeMs,
-        )
-        // Keep last-launched from noteLaunch; only merge playtime.
-        updateSettings(
+        if (s == null && !explicitUserEnd) return
+        val updatedPlaytime = if (s != null) {
+            val activeMs = SessionTracker.onReturn(s, nowMs)
+            SessionTracker.commitPlaytime(
+                PlayStats(
+                    lastLaunchedMs = settings.lastLaunchedMs,
+                    totalPlaytimeMs = settings.playtimeMs,
+                ),
+                s.key,
+                activeMs,
+            ).totalPlaytimeMs
+        } else {
+            settings.playtimeMs
+        }
+        val nextSettings = if (explicitUserEnd) {
+            com.visorcraft.ghostgalleon.rom.SessionEndPolicy.applyEndedSessionSettings(
+                settings = settings,
+                endedKey = endedKey,
+                updatedPlaytimeMs = updatedPlaytime,
+            )
+        } else {
             settings.copy(
                 lastLaunchedMs = settings.lastLaunchedMs,
-                playtimeMs = stamped.totalPlaytimeMs,
-            ),
-            notify = false,
-        )
+                playtimeMs = updatedPlaytime,
+            )
+        }
+        updateSettings(nextSettings, notify = false)
     }
 
     // Live BaseDeckActivity instances, one per display task. The set is the
@@ -2873,8 +2928,15 @@ class GhostGalleonApp : Application() {
             )
         ) {
             runCatching {
+                val matchedProfileId = runCatching {
+                    DeviceProfileCatalog.matchProfile(AndroidDisplayProbe.read(this))?.id
+                }.getOrNull()
                 val installed = appLibrary().all(settings).mapTo(HashSet()) { it.packageName }
-                val seeded = com.visorcraft.ghostgalleon.settings.StarterPins.apply(settings, installed)
+                val seeded = com.visorcraft.ghostgalleon.settings.StarterPins.apply(
+                    settings,
+                    installed,
+                    matchedProfileId = matchedProfileId,
+                )
                 if (seeded != settings) {
                     settings = seeded
                     settingsStore.save(seeded)
@@ -3025,10 +3087,72 @@ class GhostGalleonApp : Application() {
         }
     }
 
-    /** End the open session and commit playtime (e.g. user dismissed Now Playing). */
+    /**
+     * Explicitly end the open session: commit playtime, drop Now Playing /
+     * session ring entry / immediate Resume chip, reclaim the launch display
+     * if the app is still foreground on the other panel, and stop its
+     * background process on a best-effort basis.
+     */
     fun clearOpenSession(nowMs: Long = System.currentTimeMillis()) {
-        endOpenSession(nowMs)
+        val endedKey = openSession?.key ?: sessionSurface?.key
+        val surfacePkg = sessionSurface?.packageName
+        val launchDisplayId = sessionSurface?.launchDisplayId
+        val ringPkg = endedKey?.let { key ->
+            settings.sessionRing.firstOrNull { it.key == key }?.packageName
+        }
+        val targetPkg = com.visorcraft.ghostgalleon.rom.SessionEndPolicy.killTargetPackage(
+            surfacePackage = surfacePkg,
+            openSessionKey = endedKey,
+            ringPackage = ringPkg,
+            selfPackage = packageName,
+        )
+        val shouldReclaim = com.visorcraft.ghostgalleon.rom.SessionEndPolicy.shouldReclaimLaunchDisplay(
+            dualMode = displayConfig.mode == SurfaceMode.DUAL,
+            launchDisplayId = launchDisplayId,
+        )
+        endOpenSession(nowMs, explicitUserEnd = true)
+        contentEpoch++
         deckState.notifyChanged()
+        if (shouldReclaim && launchDisplayId != null) {
+            reclaimLaunchDisplay(launchDisplayId)
+            if (targetPkg != null) {
+                mainHandler.postDelayed({ killBackgroundProcess(targetPkg) }, 250L)
+            }
+        } else if (targetPkg != null) {
+            killBackgroundProcess(targetPkg)
+        }
+    }
+
+    private fun reclaimLaunchDisplay(displayId: Int) {
+        if (!AndroidDisplayProbe.hasDisplay(this, displayId)) return
+        val holdsHome = Build.VERSION.SDK_INT >= 29 &&
+            runCatching {
+                getSystemService(android.app.role.RoleManager::class.java)
+                    ?.isRoleHeld(android.app.role.RoleManager.ROLE_HOME) == true
+            }.getOrDefault(false)
+        val intent = if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            Intent(this, com.visorcraft.ghostgalleon.ui.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else if (holdsHome) {
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_SECONDARY_HOME)
+                .setClass(this, CompanionActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(this, CompanionActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+        val launcherCtx: android.content.Context =
+            liveDeckActivities().firstOrNull { !it.isFinishing && !it.isDestroyed } ?: this
+        runCatching { launcherCtx.startActivity(intent, options.toBundle()) }
+    }
+
+    private fun killBackgroundProcess(pkg: String) {
+        runCatching {
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            am?.killBackgroundProcesses(pkg)
+        }
     }
 
     /**

@@ -252,13 +252,21 @@ object DualPaintPolicy {
 
     /**
      * Role-swap may restart companion except while a YIELD or greedy KEEP
-     * session owns both panels. [allowHeal] timing is unchanged.
+     * session owns both panels, or while a KEEP session is running on the
+     * secondary-home panel itself (closing Companion underneath that app would
+     * expose the system SecondaryDisplayLauncher on Back because
+     * [keepHealBlocked] refuses to relaunch on the launch display).
+     * [allowHeal] timing is unchanged.
      */
     fun allowCompanionRestartDuringSwap(
         dualMode: Boolean,
         policy: SessionPolicy?,
         greedy: Boolean,
-    ): Boolean = dualMode && !sessionOwnsCompanionDisplay(policy, greedy)
+        secondaryHomeDisplayId: Int? = null,
+        launchDisplayId: Int? = null,
+    ): Boolean = dualMode &&
+        !sessionOwnsCompanionDisplay(policy, greedy) &&
+        !keepHealBlocked(policy, secondaryHomeDisplayId, launchDisplayId)
 
     /** Interval for live PERF_HUD reading refresh (ms). No full SETTINGS paint. */
     const val PERF_HUD_REFRESH_MS = 1_500L

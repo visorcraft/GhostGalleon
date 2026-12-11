@@ -1397,12 +1397,15 @@ object CompanionPanel {
     ): Boolean {
         // Resume chip: only touch an existing view (GONE/show). Never require
         // the chip to exist when resumeChip is on — content may omit it.
+        val app = context.applicationContext as? GhostGalleonApp
         holder.resumeChip?.let { chip ->
-            val show = settings.browseChrome.resumeChip && !settings.hideResumeChip
+            val show = settings.browseChrome.resumeChip &&
+                !settings.hideResumeChip &&
+                app?.openSession == null &&
+                app?.hasResumableSession(excludeKey = state.selectedKey) == true
             val nextVis = if (show) View.VISIBLE else View.GONE
             if (chip.visibility != nextVis) chip.visibility = nextVis
         }
-        val app = context.applicationContext as? GhostGalleonApp
         val rom = selectedRom(state.selectedKey, roms, app)
         if (rom != null) {
             if (!holder.isRomHero) return false
@@ -3245,7 +3248,8 @@ object CompanionPanel {
             if (!settings.browseChrome.resumeChip) return@run
             if (app.openSession != null) return@run
             if (settings.hideResumeChip) return@run
-            val available = settings.lastLaunchedMs.keys.toList()
+            val available = app.resumableSessionKeys(excludeKey = state.selectedKey)
+            if (available.isEmpty()) return@run
             val candidates = LibraryBrowse.continueCandidates(
                 availableKeys = available,
                 lastLaunchedMs = settings.lastLaunchedMs,
@@ -5440,7 +5444,10 @@ object CompanionPanel {
             setSingleLine()
             isClickable = true
             isFocusable = true
-            setOnClickListener { app.clearOpenSession() }
+            setOnClickListener {
+                app.playSfx(SoundCue.CONFIRM)
+                app.clearOpenSession()
+            }
         }
         attachChipTactileFeedback(endBtn)
         actions.addView(
@@ -6163,11 +6170,8 @@ object CompanionPanel {
             })
             addChip(actionChip(labelRes = R.string.play_hud_reclaim) {
                 app.playSfx(SoundCue.CONFIRM)
-                app.noteReturnToLauncher()
                 hud.visibility = View.GONE
-                if (app.liveCompanion() == null) {
-                    (activity as? MainActivity)?.restartCompanionPanel("return-from-keep-hud")
-                }
+                app.clearOpenSession()
             })
             val isHudFav = surface.key in settings.favorites
             val hudFavLabel = activity.getString(

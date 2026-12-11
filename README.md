@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/platform-Android%208%2B-3ddc84?logo=android&amp;logoColor=white" alt="Android 8+" />
   <img src="https://img.shields.io/badge/language-Kotlin-7f52ff?logo=kotlin&amp;logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/API-26%E2%80%9334-0b57a4" alt="API 26–34" />
-  <img src="https://img.shields.io/badge/version-0.17.2-informational" alt="0.17.2" />
+  <img src="https://img.shields.io/badge/version-0.17.3-informational" alt="0.17.3" />
 </p>
 
 ---
@@ -62,7 +62,7 @@ On dual-screen hardware one panel hosts the interactive deck (grid or carousel) 
 
 ### Highlights
 
-- **Grid Mode** — curated 3DS/Wii-style icon grid with dock, blank “+” slots, favorites, folders, pin/unpin to dock. Fresh installs seed the first grid row with installed starter apps (Sugar 1 Toolbox, Play Store, Settings, Browser, Magisk — silently skipping any app not installed, and never modifying an existing layout). Long-press opens a **sectioned, scrollable** context menu with **Remove from grid** near the top (Arrange → Dock → Library → Customize → More). **Search library** stays in Grid (adds to a blank slot when the title is not already pinned).
+- **Grid Mode** — curated 3DS/Wii-style icon grid with dock, blank “+” slots, favorites, folders, pin/unpin to dock. Fresh installs seed the first grid row with installed starter apps (Sugar 1 Toolbox, Play Store, Settings, Browser, Magisk — silently skipping any app not installed, and never modifying an existing layout), and on OneXPlayer Sugar 1 hardware also persist the `One X Sugar` device profile (`onex-sugar`) and clock/battery status pill. Long-press opens a **sectioned, scrollable** context menu with **Remove from grid** near the top (Arrange → Dock → Library → Customize → More). **Search library** stays in Grid (adds to a blank slot when the title is not already pinned).
 - **Game Mode** — card carousel with a **minimal** default chip bar (All / Recent / Continue / Fav + platforms + Search/Select). Browse chips update the carousel **in place** (no dual-panel flash). Counts on chips, deep search, details sheets, multi-select bulk actions, and long-press menus for history/sort/related/collections. Power-user rails (Installed, Games, Top, Today, Week, Month, A–Z, New, Random, genre/developer/year chips, letter jump), launchable-only ROMs, Resume chip, and Quick Panel browse shortcuts are **opt-in** under Settings → Display & Grid → Browse chrome (Minimal / Custom / Full). **Clock / battery** (same chrome flag) is a live corner pill: percent tracks charge, a 4-bar icon when unplugged, lightning while charging, and a red bolt when plugged in but still draining.
 - **Portable display topology** — interactive vs companion vs launch from `DisplayManager` (no hard-coded 0/1). Profiles: Auto, One X Sugar, Generic dual, Single. Swap/Settings icons sit on the **physically larger** panel in DUAL.
 - **Live screen swap** — X (default) swaps interactive and companion roles with a sticky pin; also recovers a stuck pure-black secondary panel.
@@ -170,8 +170,9 @@ Offline-first. Tiles, carousel cards, and hero use box art when available.
 ## Permissions & data access
 
 Ghost Galleon requests Android's `INTERNET` permission (optional SteamGridDB
-and RetroAchievements) and `SET_WALLPAPER` (one-shot solid-black system
-wallpaper so the Quickstep HOME gesture does not flash stock art). All other
+and RetroAchievements), `SET_WALLPAPER` (one-shot solid-black system
+wallpaper so the Quickstep HOME gesture does not flash stock art), and
+`KILL_BACKGROUND_PROCESSES` (best-effort teardown when ending a session). All other
 launcher behavior is offline. ROM folders and custom artwork use user-selected,
 persistent Storage Access Framework grants; the app requests no broad storage
 permission.
