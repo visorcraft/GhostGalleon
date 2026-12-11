@@ -139,6 +139,11 @@ data class Settings(
      * schema v8; absent on disk → false.
      */
     val layoutSeeded: Boolean = false,
+    /**
+     * True after first-run starter grid pin seeding. Within schema v11
+     * (additive, optional on disk; absent → false).
+     */
+    val starterPinsSeeded: Boolean = false,
     // --- schema v9: session ring + black-companion detect + RA network cmds ---
     val sessionRing: List<SessionRingEntry> = emptyList(),
     val detectBlackCompanion: Boolean = true,

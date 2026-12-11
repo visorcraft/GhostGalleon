@@ -2848,7 +2848,26 @@ class GhostGalleonApp : Application() {
         } else {
             runCatching { DataMigrator.tryImportFromExternal(this) }
         }
+        val userUnlocked = runCatching {
+            getSystemService(android.os.UserManager::class.java)?.isUserUnlocked ?: true
+        }.getOrDefault(true)
+        val hadSavedSettings = if (userUnlocked) settingsStore.exists() else true
         settings = settingsStore.load()
+        if (com.visorcraft.ghostgalleon.settings.StarterPins.shouldSeed(
+                settings,
+                hadSavedSettings = hadSavedSettings,
+                userUnlocked = userUnlocked,
+            )
+        ) {
+            runCatching {
+                val installed = appLibrary().all(settings).mapTo(HashSet()) { it.packageName }
+                val seeded = com.visorcraft.ghostgalleon.settings.StarterPins.apply(settings, installed)
+                if (seeded != settings) {
+                    settings = seeded
+                    settingsStore.save(seeded)
+                }
+            }
+        }
         // Install any persisted platform pack before ROM scans / launches.
         runCatching {
             if (platformPackStore.loadIntoRegistry()) {
@@ -3230,6 +3249,7 @@ class GhostGalleonApp : Application() {
         liveDeckActivities.filter { !it.isFinishing }
 
     private fun prewarmAppLibrary() {
+        if (sharedAppLibrary.get() != null) return
         APP_IO.execute {
             runCatching {
                 val lib = AppLibrary(PackageManagerAppsSource(packageManager, packageName))

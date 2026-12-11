@@ -85,6 +85,7 @@ class SettingsStoreTest {
             userPinnedPrimaryId = 1,
             searchHistory = listOf("zelda", "mario"),
             stickDeadzone = 40,
+            starterPinsSeeded = true,
             soundEnabled = false,
             soundPack = SoundPackId.NEON.id,
             sfxVolume = 62,
@@ -730,5 +731,20 @@ class SettingsStoreTest {
         assertEquals(SettingsStore.CURRENT_SCHEMA, finalSettings.schemaVersion)
         assertTrue(finalSettings.gridColumns in 3..7)
         assertTrue(finalSettings.searchHistory.isNotEmpty())
+    }
+
+    @Test
+    fun `exists reflects disk state and absent starterPinsSeeded defaults false`() {
+        val f = tmp.root.resolve("fresh/settings.json")
+        val store = SettingsStore(f)
+        assertFalse(store.exists())
+        store.save(Settings.DEFAULT.copy(starterPinsSeeded = true))
+        assertTrue(store.exists())
+        assertTrue(store.load().starterPinsSeeded)
+
+        val raw = org.json.JSONObject(f.readText())
+        raw.remove("starterPinsSeeded")
+        f.writeText(raw.toString())
+        assertFalse(store.load().starterPinsSeeded)
     }
 }

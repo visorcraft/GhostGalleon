@@ -14,6 +14,8 @@ class SettingsStore(private val file: File) {
 
     private val ioLock = Any()
 
+    fun exists(): Boolean = synchronized(ioLock) { file.exists() }
+
     fun load(): Settings = synchronized(ioLock) {
         if (!file.exists()) return Settings.DEFAULT
         return try {
@@ -188,6 +190,7 @@ class SettingsStore(private val file: File) {
                 .filter { it.isNotEmpty() },
             stickDeadzone = o.optInt("stickDeadzone", 50).coerceIn(20, 80),
             layoutSeeded = o.optBoolean("layoutSeeded", false),
+            starterPinsSeeded = o.optBoolean("starterPinsSeeded", false),
             sessionRing = o.optJSONArray("sessionRing").toSessionRing(),
             detectBlackCompanion = o.optBoolean("detectBlackCompanion", true),
             raNetworkCommands = o.optBoolean("raNetworkCommands", false),
@@ -357,6 +360,7 @@ class SettingsStore(private val file: File) {
             .put("searchHistory", JSONArray(s.searchHistory))
             .put("stickDeadzone", s.stickDeadzone)
             .put("layoutSeeded", s.layoutSeeded)
+            .put("starterPinsSeeded", s.starterPinsSeeded)
             .put("sessionRing", JSONArray().apply {
                 s.sessionRing.forEach { e ->
                     put(JSONObject()
