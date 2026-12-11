@@ -1729,6 +1729,9 @@ class GridDeck(
                 val target = dockNav.exitToGrid(dockIndex)
                 state.selectSlot(target, settings.gridSlots.getOrNull(target))
             }
+            Action.NAV_DOWN -> {
+                (activity as? BaseDeckActivity)?.tryCrossDisplayFocus(action, navStreak(action))
+            }
             Action.CONFIRM -> {
                 val bar = dockBar
                 if (bar == null || bar.isBlank(dockIndex)) {
@@ -2474,6 +2477,12 @@ class GridDeck(
                     val dockTarget = dockNav.enterFromGrid(current)
                     playAudio(DeckAudioLogic.dockEnterEvent(dockTarget, dockVisibleCount()))
                     state.focusDock(dockTarget)
+                    return true
+                }
+                if (action == Action.NAV_UP &&
+                    nav.isTopRow(current, pagedHorizontally = isHorizontal) &&
+                    (activity as? BaseDeckActivity)?.tryCrossDisplayFocus(action, navStreak(action)) == true
+                ) {
                     return true
                 }
                 val target = nav.move(current, action)

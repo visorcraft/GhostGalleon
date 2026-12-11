@@ -32,6 +32,8 @@ import android.widget.LinearLayout
 import com.visorcraft.ghostgalleon.GhostGalleonApp
 import com.visorcraft.ghostgalleon.audio.SoundCue
 import com.visorcraft.ghostgalleon.display.CompanionHeroStyle
+import com.visorcraft.ghostgalleon.display.CrossDisplayFocusBridge
+import com.visorcraft.ghostgalleon.display.CrossDisplayFocusPolicy
 import com.visorcraft.ghostgalleon.display.LayoutMetricsResolver
 import com.visorcraft.ghostgalleon.display.currentDisplayId
 import com.visorcraft.ghostgalleon.display.SurfaceMode
@@ -340,6 +342,35 @@ abstract class BaseDeckActivity : AppCompatActivity() {
      */
     fun currentNavRepeatStreak(action: Action? = null): Int =
         if (action != null) navRepeater.streakFor(action) else navRepeater.repeatStreak
+
+    /**
+     * Transfers Android input focus across the dual-screen boundary when a
+     * fresh vertical navigation press hits the top edge of the lower panel or
+     * the bottom edge of the upper panel while another app owns the adjacent
+     * display.
+     */
+    fun tryCrossDisplayFocus(action: Action, repeatStreak: Int): Boolean {
+        val topo = app.displayConfig
+        val thisDisplay = currentDisplayId()
+        val otherResumed = app.liveDeckActivities().any { other ->
+            other !== this &&
+                other.currentDisplayId() != thisDisplay &&
+                other.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        val target = CrossDisplayFocusPolicy.targetDisplayForBoundary(
+            mode = topo.mode,
+            currentDisplayId = thisDisplay,
+            secondaryHomeDisplayId = topo.secondaryHomeDisplayId,
+            allDisplayIds = topo.allIds,
+            action = action,
+            repeatStreak = repeatStreak,
+            otherDisplayHasResumedDeck = otherResumed,
+        ) ?: return false
+        navRepeater.cancelAll()
+        resetAxisEngagement()
+        CrossDisplayFocusBridge.requestFocusOnDisplay(applicationContext, target)
+        return true
+    }
 
     // True after onStop until the next onResume. Used to distinguish
     // "still on home" HOME redelivery (open drawer) from returning from

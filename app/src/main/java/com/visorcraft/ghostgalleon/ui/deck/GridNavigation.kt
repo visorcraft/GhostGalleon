@@ -40,4 +40,18 @@ class GridNavigation(
     /** Total number of pages (at least 1). */
     fun pageCount(): Int =
         if (safeCount <= 0) 1 else (safeCount + pageSize - 1) / pageSize
+
+    /**
+     * True when [index] sits on the top visible row: row 0 overall in vertical
+     * grids, or row 0 of the current page in horizontal paged grids.
+     */
+    fun isTopRow(index: Int, pagedHorizontally: Boolean = false): Boolean {
+        if (safeCount <= 0) return true
+        val current = index.coerceIn(0, safeCount - 1)
+        return if (pagedHorizontally) {
+            (current % pageSize) < safeColumns
+        } else {
+            current < safeColumns
+        }
+    }
 }

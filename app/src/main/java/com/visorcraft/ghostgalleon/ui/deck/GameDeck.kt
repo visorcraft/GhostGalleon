@@ -2272,6 +2272,8 @@ class GameDeck(
                 }
                 true
             }
+            Action.NAV_UP ->
+                (activity as? BaseDeckActivity)?.tryCrossDisplayFocus(action, navStreak(action)) == true
             // NAV DOWN leaves the carousel and focuses the dock.
             Action.NAV_DOWN -> {
                 playAudio(DeckAudioLogic.dockEnterEvent(0, dockVisibleCount()))
@@ -4937,6 +4939,9 @@ class GameDeck(
             Action.NAV_UP, Action.BACK -> {
                 playAudio(DeckAudioLogic.dockExitEvent(dockIndex, dockVisibleCount()))
                 state.select(entries.getOrNull(selectedIndex())?.key ?: state.selectedKey)
+            }
+            Action.NAV_DOWN -> {
+                (activity as? BaseDeckActivity)?.tryCrossDisplayFocus(action, navStreak(action))
             }
             Action.CONFIRM -> {
                 val bar = dockBar
